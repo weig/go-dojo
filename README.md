@@ -8,13 +8,21 @@ GoDojo 让你在浏览器里和 Claude Code、Codex 或 Antigravity CLI（agy）
 
 支持 macOS 和 Linux。请先准备 Node.js 24 或更高版本（含 npm）、curl 和 tar。对局需要至少一个已登录的 AI CLI。
 
-首次安装和后续升级都从 `main` 分支下载。运行前可以[查看安装脚本](install.sh)。
+首次安装请运行以下命令。运行前可以[查看安装脚本](install.sh)。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/weig/go-dojo/main/install.sh | sh
 ```
 
 脚本无需 sudo。应用安装在 `~/.godojo`，命令位于 `~/.local/bin/godojo`。如果终端提示找不到命令，请运行 `export PATH="$HOME/.local/bin:$PATH"` 并把该行加入 shell 配置。
+
+以后在任意目录运行以下命令即可升级。如果旧版还没有 `update` 命令，请先重新运行上面的安装命令一次。
+
+```sh
+godojo update
+```
+
+升级会从 `main` 下载最新源码包。与已安装的包相同时跳过构建，下载或构建失败时保留旧版。升级不会中断当前对局。若服务正在运行，请等所有对局结束后执行 `godojo stop` 和 `godojo start`，让新版本生效。
 
 ## 启动与停止
 
@@ -28,7 +36,7 @@ godojo start
 godojo stop
 ```
 
-停止会结束全部对局并通知已打开的配置页和对局页。升级期间当前服务继续运行原版本，等对局结束后依次执行 `godojo stop` 和 `godojo start` 即可切换。下载或构建失败会保留旧版。
+停止会结束全部对局并通知已打开的配置页和对局页。
 
 ## 登录与引擎检测
 

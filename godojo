@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, lstatSync, mkdirSync, openSync, unlinkSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -60,6 +60,14 @@ async function launch() {
 }
 
 async function main() {
+  if (command === 'update') {
+    const result = spawnSync('/bin/sh', [join(import.meta.dirname, 'install.sh'), '--update'], {
+      cwd: import.meta.dirname,
+      stdio: 'inherit',
+    })
+    if (result.status !== 0) throw Error('升级失败，请检查上方的错误信息。')
+    return
+  }
   if (command === 'doctor') {
     const { detect } = await import('./server/engines.ts')
     const [local, reply] = await Promise.all([detect(), request()])
@@ -82,7 +90,7 @@ async function main() {
   }
   if (command !== 'start' && command !== 'stop') {
     console.log(
-      'godojo start   启动服务或新开一局\ngodojo stop    停止服务并结束所有对局\ngodojo doctor  检查引擎路径和版本',
+      'godojo start   启动服务或新开一局\ngodojo stop    停止服务并结束所有对局\ngodojo update  升级到最新版本\ngodojo doctor  检查引擎路径和版本',
     )
     if (command && command !== '--help') process.exitCode = 1
     return
