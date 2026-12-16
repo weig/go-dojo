@@ -42,6 +42,7 @@ test('start reuses one background server, stop notifies all pages, and restart w
     new URL((await cli('start')).match(/http:\/\/127\.0\.0\.1:\d+\/\S*/)?.[0] ?? '')
   const [first, second] = await Promise.all([open(), open()])
   assert.equal(first.origin, second.origin)
+  assert.match(await cli('doctor'), /后台服务最近一次检测[\s\S]+Codex · 1.0.0 · 可用/)
   assert.notEqual(first.href, second.href)
   assert.deepEqual(
     readFileSync(join(home, 'urls'), 'utf8').trim().split('\n').sort(),

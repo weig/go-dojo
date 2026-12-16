@@ -1,41 +1,13 @@
-import { execFile, spawn } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
+import { cliEnv, failureMessage, type EngineId } from './engines.ts'
+export { detect, names, type EngineId, type Engine } from './engines.ts'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { columns, type Color } from './rules.ts'
 
-export const names = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }
-export type EngineId = keyof typeof names
 export type Config = { engineId: EngineId; aiColor: Color; size: number; allowOnlineKifu: boolean }
-export type Engine = { id: EngineId; name: string; version: string; reason: string }
-const flags = {
-  claude: ['--tools', '--safe-mode', '--strict-mcp-config', '--resume', '--system-prompt'],
-  codex: ['--ignore-user-config', '--sandbox', '--json', 'resume'],
-  agy: ['--conversation', '--settings', '--disable-slash-commands', 'stream-json'],
-}
-const run = promisify(execFile)
-export async function detect(): Promise<Engine[]> {
-  return Promise.all(
-    (Object.keys(names) as EngineId[]).map(async (id) => {
-      const config = { id, name: names[id], version: '', reason: '' }
-      try {
-        const [version, help] = await Promise.all(
-          [['--version'], id === 'codex' ? ['exec', '--help'] : ['--help']].map((args) =>
-            run(id, args, { timeout: 3000 }),
-          ),
-        )
-        config.version = (version.stdout + version.stderr).match(/\d+\.\d+\.\d+/)?.[0] ?? ''
-        if (!flags[id].every((f) => (help.stdout + help.stderr).includes(f))) config.reason = '版本不支持'
-      } catch (e) {
-        config.reason = (e as NodeJS.ErrnoException).code === 'ENOENT' ? '未安装' : '检测失败'
-      }
-      return config
-    }),
-  )
-}
-
 const doc = readFileSync(new URL('../docs/agent-prompt.md', import.meta.url), 'utf8').replaceAll(
   '\r\n',
   '\n',
@@ -56,6 +28,7 @@ export function parseMove(text: string) {
 }
 
 function invoke(
+  binary: string,
   id: EngineId,
   args: string[],
   cwd: string,
@@ -64,7 +37,7 @@ function invoke(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted()
-    const child = spawn(id, args, { cwd, detached: true, stdio: 'pipe' })
+    const child = spawn(binary, args, { cwd, env: cliEnv(binary), detached: true, stdio: 'pipe' })
     let stdout = '',
       stderr = '',
       stopped = false,
@@ -114,12 +87,7 @@ function invoke(
       signal.removeEventListener('abort', cancel)
       if (stopped) return
       if (code === 0) return resolve(stdout)
-      const msg = stderr + stdout
-      if (/not logged|login|authenticat|401|sign in/i.test(msg))
-        reject(Error('请在终端登录 ' + names[id] + ' 后重试'))
-      else if (/limit reached|quota|rate.limit|429|usage limit/i.test(msg))
-        reject(Error('引擎额度不足或请求受限，请稍后重试'))
-      else reject(Error('引擎调用失败，请检查网络和登录状态后重试'))
+      reject(Error(failureMessage(id, stderr + stdout)))
     })
     child.stdin.end(input)
   })
@@ -129,7 +97,7 @@ export interface Opponent {
   close(): void
 }
 const allowedSteps = ['user_input', 'system_message', 'agent_response']
-export function session(c: Config): Opponent {
+export function session(c: Config, binary: string = c.engineId): Opponent {
   const dir = mkdtempSync(join(tmpdir(), 'godojo-')),
     system = prompt(c)
   let thread = ''
@@ -162,7 +130,7 @@ export function session(c: Config): Opponent {
         ]
         if (thread) args.push('--conversation', thread)
         args.push('-p', system + '\n' + input)
-        const raw = await invoke('agy', args, dir, '', signal)
+        const raw = await invoke(binary, 'agy', args, dir, '', signal)
         const events = raw
           .trim()
           .split('\n')
@@ -184,6 +152,7 @@ export function session(c: Config): Opponent {
       if (c.engineId === 'claude') {
         const id = thread || randomUUID()
         const raw = await invoke(
+          binary,
           'claude',
           [
             '-p',
@@ -228,7 +197,7 @@ export function session(c: Config): Opponent {
         'model_reasoning_effort="low"',
       ]
       if (thread) args.push('resume', thread)
-      const raw = await invoke('codex', [...args, '-'], dir, system + '\n' + input, signal)
+      const raw = await invoke(binary, 'codex', [...args, '-'], dir, system + '\n' + input, signal)
       let reply = '',
         id = '',
         finished = false

@@ -4,6 +4,7 @@ import { Game } from '../server/games.ts'
 import assert from 'node:assert/strict'
 
 let installed = false
+let loggedIn = false
 let holdReply = false
 let releaseReply!: () => void
 const pendingReply = new Promise<void>((resolve) => {
@@ -25,6 +26,7 @@ const app = await start(
       }),
       async () => [],
     ),
+  async () => (loggedIn ? 'present' : 'missing'),
 )
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 try {
@@ -39,7 +41,15 @@ try {
   assert(await page.locator('.primary').isDisabled())
   installed = true
   await click('重新检测')
-  await page.waitForSelector('.ready')
+  await page.waitForSelector('.ready.missing')
+  assert(await page.locator('.primary').isDisabled())
+  await page.getByText('codex login').waitFor()
+  loggedIn = true
+  await click('重新检测')
+  await page.waitForSelector('.ready.present')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await click('测试连接')
+  assert.equal(await page.locator('.ready.present').count(), 1)
   assert(!(await page.getByRole('switch').isChecked()))
   await click('开始对局')
   await page.locator('[aria-label="B1"]').click()

@@ -4,9 +4,11 @@ import { start } from '../server/index.ts'
 import { Game } from '../server/games.ts'
 
 test('loopback API protects writes and publishes authoritative events', async (t) => {
+  let loggedIn = false
   const app = await start(
     async () => [{ id: 'codex', name: 'Codex', version: '1', reason: '' }],
     (c) => new Game(c, () => ({ ask: async () => '{"move":"E5"}', close() {} })),
+    async () => (loggedIn ? 'present' : 'missing'),
   )
   t.after(() => app.close())
   const root = app.url + '/api'
@@ -22,6 +24,10 @@ test('loopback API protects writes and publishes authoritative events', async (t
   )
   assert.equal((await post(root + '/engines/refresh', {})).status, 200)
   const config = { size: 9, aiColor: 'W', engineId: 'codex' }
+  assert.deepEqual(await (await post(root + '/engines/login', config)).json(), { status: 'missing' })
+  assert.equal((await post(root + '/engines/test', { engineId: 'invalid' })).status, 422)
+  assert.match((await (await post(root + '/games', config)).json()).error, /codex login/)
+  loggedIn = true
   assert.equal((await post(root + '/games', { ...config, allowOnlineKifu: 'true' })).status, 422)
   const created = await (await post(root + '/games', config)).json()
   assert.equal(created.config.allowOnlineKifu, false)

@@ -1,7 +1,8 @@
 import { createServer, type ServerResponse, type IncomingMessage } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { detect, type Config } from './agents.ts'
+import { parseMove, session, type Config } from './agents.ts'
+import { checkLogin, detect, loginCommand, type Engine } from './engines.ts'
 import { Game, errors } from './games.ts'
 
 function json(res: ServerResponse, data: unknown, status = 200) {
@@ -24,7 +25,11 @@ const mime: Record<string, string> = {
   png: 'image/png',
   webp: 'image/webp',
 }
-export async function start(discover = detect, createGame = (config: Config) => new Game(config)) {
+export async function start(
+  discover = detect,
+  createGame = (config: Config, binary?: string) => new Game(config, (c) => session(c, binary)),
+  login = checkLogin,
+) {
   const games = new Map<string, Game>()
   const streams = new Set<ServerResponse>()
   let stopping = false
@@ -46,6 +51,16 @@ export async function start(discover = detect, createGame = (config: Config) => 
     })
   }
   let engines = await discover()
+  const tests = new Set<AbortController>()
+  const verifiedAccounts = new WeakMap<Engine, number>()
+  async function loginStatus(engine: Engine, refresh = false) {
+    if (!refresh && engine.id === 'agy' && Date.now() - (verifiedAccounts.get(engine) ?? 0) < 30000)
+      return 'present'
+    const status = await login(engine)
+    if (status === 'present') verifiedAccounts.set(engine, Date.now())
+    else verifiedAccounts.delete(engine)
+    return status
+  }
   const token = randomBytes(32).toString('hex')
   let host = ''
   const server = createServer(async (req, res) => {
@@ -79,18 +94,67 @@ export async function start(discover = detect, createGame = (config: Config) => 
       }
       if (get && url === '/api/events') return subscribe(res)
       if (!get && url === '/api/engines/refresh') engines = await discover()
-      if (get ? url === '/api/engines' : url === '/api/engines/refresh') return json(res, engines)
+      if (get ? url === '/api/engines' : url === '/api/engines/refresh')
+        return json(
+          res,
+          engines.map(({ binary, ...engine }) => engine),
+        )
+      if (!get && (url === '/api/engines/login' || url === '/api/engines/test')) {
+        const { engineId } = await read(req)
+        const engine = engines.find((e) => e.id === engineId && !e.reason)
+        if (!engine || stopping) return json(res, { error: '引擎不可用，请重新检测' }, 422)
+        if (url === '/api/engines/login') return json(res, { status: await loginStatus(engine, true) })
+        if (tests.size || !engine.binary) return json(res, { error: '暂时无法测试，请稍后重试' }, 409)
+        const controller = new AbortController()
+        const agent = session(
+          { engineId, size: 9, aiColor: 'B', allowOnlineKifu: false },
+          engine.binary,
+        )
+        tests.add(controller)
+        res.once('close', () => controller.abort())
+        try {
+          const answer = await agent.ask(
+            JSON.stringify({
+              toPlay: 'B',
+              board: Array(9).fill('.........'),
+              lastOpponentMove: null,
+              timeline: [],
+              captures: { B: 0, W: 0 },
+              consecutivePasses: 0,
+              forbiddenEmpty: {},
+              rejected: [],
+            }),
+            controller.signal,
+          )
+          if (!parseMove(answer)) return json(res, { error: '引擎有响应，但返回格式不正确' }, 422)
+          return json(res, { status: 'verified' })
+        } catch (e) {
+          const message =
+            e instanceof Error && /^(认证失败|引擎额度不足|AI 响应超时)/.test(e.message)
+              ? e.message
+              : '连接测试失败，请检查网络和引擎配置'
+          return json(res, { error: message }, 422)
+        } finally {
+          tests.delete(controller)
+          agent.close()
+        }
+      }
       if (!get && url === '/api/games') {
         const { engineId, aiColor, size, allowOnlineKifu = false }: Config = await read(req)
         if (stopping) return json(res, {}, 503)
+        const engine = engines.find((e) => e.id === engineId && !e.reason)
         if (
-          !engines.some((e) => e.id === engineId && !e.reason) ||
+          !engine ||
           !['B', 'W'].includes(aiColor) ||
           ![9, 13, 19].includes(size) ||
           typeof allowOnlineKifu !== 'boolean'
         )
           return json(res, { error: '请选择可用的引擎和棋盘' }, 422)
-        const game = createGame({ engineId, aiColor, size, allowOnlineKifu })
+        const status = await loginStatus(engine)
+        if (stopping) return json(res, {}, 503)
+        if (status === 'missing' || status === 'expired')
+          return json(res, { error: '请先在终端运行 ' + loginCommand[engineId] + '，再重新检测' }, 422)
+        const game = createGame({ engineId, aiColor, size, allowOnlineKifu }, engine.binary)
         games.set(game.id, game)
         return json(res, game.snapshot(), 201)
       }
@@ -137,8 +201,10 @@ export async function start(discover = detect, createGame = (config: Config) => 
   return {
     url: 'http://' + host,
     server,
+    diagnostics: () => engines,
     close() {
       stopping = true
+      for (const test of tests) test.abort()
       for (const res of streams) res.end('event: shutdown\ndata: {}\n\n')
       games.forEach((g) => g.close())
       return new Promise<void>((resolve) => {

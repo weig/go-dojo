@@ -307,7 +307,7 @@ small {
   display: inline-block;
   width: 7px;
   height: 7px;
-  background: #31a575;
+  background: #b0853c;
   border-radius: 50%;
   margin-right: 6px;
 }
@@ -772,4 +772,28 @@ summary {
   background: #e8f5ef;
   padding: 3px 6px;
   border-radius: 5px;
+}
+.auth {
+  margin-top: 8px;
+  gap: 6px;
+}
+.auth button {
+  flex-shrink: 0;
+}
+.ready.present::before,
+.ready.verified::before {
+  background: #31a575;
+}
+.ready.missing::before,
+.ready.expired::before,
+.ready.failed::before {
+  background: #ae462c;
+}
+.diagnostics {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.diagnostics small {
+  margin-top: 4px;
 }

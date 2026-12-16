@@ -60,8 +60,30 @@ async function launch() {
 }
 
 async function main() {
+  if (command === 'doctor') {
+    const { detect } = await import('./server/engines.ts')
+    const [local, reply] = await Promise.all([detect(), request()])
+    const show = (title, list) => {
+      console.log(title)
+      for (const e of list)
+        console.log(
+          '  ' +
+            [e.name, e.version, e.reason || '可用', e.binary?.replace(homedir() + '/', '~/')]
+              .filter(Boolean)
+              .join(' · '),
+        )
+    }
+    show('当前终端', local)
+    if (reply?.startsWith('[')) show('后台服务最近一次检测', JSON.parse(reply))
+    else if (reply) console.log('后台服务版本较旧，请在对局结束后重启。')
+    else console.log('后台服务未运行。')
+    console.log('以上仅检查 CLI 路径和版本。登录状态请在配置页查看。')
+    return
+  }
   if (command !== 'start' && command !== 'stop') {
-    console.log('godojo start   启动服务或新开一局\ngodojo stop    停止服务并结束所有对局')
+    console.log(
+      'godojo start   启动服务或新开一局\ngodojo stop    停止服务并结束所有对局\ngodojo doctor  检查引擎路径和版本',
+    )
     if (command && command !== '--help') process.exitCode = 1
     return
   }
