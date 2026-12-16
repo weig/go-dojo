@@ -16,7 +16,7 @@ install_godojo() {
   fi
   base="$HOME/.godojo"
   bin="$HOME/.local/bin"
-  source_url='https://codeload.github.com/weig/go-dojo/tar.gz/refs/heads/weig/GoDojo'
+  source_url='https://codeload.github.com/weig/go-dojo/tar.gz/refs/heads/main'
   mkdir -p "$base/releases" "$bin"
   if [ -e "$bin/godojo" ] || [ -L "$bin/godojo" ]; then
     if [ ! -L "$bin/godojo" ] || [ "$(readlink "$bin/godojo")" != "$base/current/godojo" ]; then

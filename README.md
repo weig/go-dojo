@@ -6,10 +6,10 @@
 
 支持 macOS 和 Linux。请先准备 Node.js 24 或更高版本（含 npm）、curl 和 tar。对局需要至少一个已登录的 AI CLI。
 
-首次安装和后续升级使用同一条命令。当前安装源为公开的 `weig/GoDojo` 分支，运行前可以[查看脚本](install.sh)。
+首次安装和后续升级都从 `main` 分支下载。运行前可以[查看安装脚本](install.sh)。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/weig/go-dojo/refs/heads/weig/GoDojo/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/weig/go-dojo/main/install.sh | sh
 ```
 
 脚本无需 sudo。应用安装在 `~/.godojo`，命令位于 `~/.local/bin/godojo`。如果终端提示找不到命令，请运行 `export PATH="$HOME/.local/bin:$PATH"` 并把该行加入 shell 配置。
