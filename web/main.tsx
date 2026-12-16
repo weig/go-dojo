@@ -21,6 +21,7 @@ import {
 import { Illustration, Scenery, StoneDefs } from './Art.tsx'
 import { columns, coord, other, type Color } from '../server/rules.ts'
 import type { Engine, Config } from '../server/agents.ts'
+import type { Login } from '../server/engines.ts'
 import type { State } from '../server/games.ts'
 import './font.css'
 import './style.css'
@@ -82,16 +83,29 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
     </dialog>
   )
 }
+const statusLabels = {
+  checking: '检查中',
+  present: '已登录',
+  missing: '未登录',
+  expired: '已过期',
+  unknown: '待确认',
+  testing: '测试中',
+  verified: '连接成功',
+  failed: '测试失败',
+}
+type Status = keyof typeof statusLabels
 function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
   const [engines, setEngines] = useState<Engine[]>([]),
     [loading, setLoading] = useState(true)
   const [engine, setEngine] = useState(''),
     [err, setErr] = useState('')
+  const [status, setStatus] = useState<Status>('checking')
   const [aiColor, pick] = useState<Color>('W'),
     [size, resize] = useState(9),
     [online, toggle] = useState(false)
   async function refresh(manual = false) {
     setLoading(true)
+    setStatus('checking')
     setErr('')
     try {
       const list = await api<Engine[]>(manual ? 'engines/refresh' : 'engines', manual ? {} : undefined)
@@ -106,9 +120,45 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
     }
   }
   useEffect(() => {
-    void refresh()
+    void refresh(true)
   }, [])
   const selected = engines.find((e) => e.id === engine)
+  useEffect(() => {
+    if (!selected || loading) return
+    let current = true
+    setErr('')
+    setStatus('checking')
+    api<{ status: Login }>('engines/login', { engineId: selected.id })
+      .then((r) => {
+        if (current) setStatus(r.status)
+      })
+      .catch(() => {
+        if (current) setStatus('unknown')
+      })
+    return () => {
+      current = false
+    }
+  }, [selected, loading])
+  const blocked = status === 'missing' || status === 'expired'
+  const testing = status === 'testing'
+  async function testConnection() {
+    if (
+      !selected ||
+      !window.confirm(
+        '将用空棋盘向 ' + selected.name + ' 发送一次模型请求，可能消耗账号额度。继续吗？',
+      )
+    )
+      return
+    setErr('')
+    setStatus('testing')
+    try {
+      await api('engines/test', { engineId: selected.id })
+      setStatus('verified')
+    } catch (e) {
+      setErr(errorText(e))
+      setStatus('failed')
+    }
+  }
   return (
     <main className="setup">
       <section className="hero">
@@ -138,7 +188,11 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
         <div className="field">
           <div className="between">
             <h3>AI 引擎</h3>
-            <button className="refresh" onClick={() => refresh(true)} disabled={loading}>
+            <button
+              className="refresh"
+              onClick={() => refresh(true)}
+              disabled={loading || testing || busy}
+            >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               重新检测
             </button>
@@ -147,9 +201,12 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
             <Bot size={21} />
             <select
               aria-label="AI 引擎"
-              disabled={loading}
+              disabled={loading || testing || busy}
               value={engine}
-              onChange={(e) => setEngine(e.target.value)}
+              onChange={(e) => {
+                setStatus('checking')
+                setEngine(e.target.value)
+              }}
             >
               {!selected && <option value="">{loading ? '正在检测…' : '暂无可用引擎'}</option>}
               {engines.map((e) => (
@@ -159,11 +216,62 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
                 </option>
               ))}
             </select>
-            {selected && <span className="ready">已检测</span>}
+            {selected && (
+              <span role="status" className={'ready ' + status}>
+                {statusLabels[status]}
+              </span>
+            )}
             <ChevronDown size={17} />
           </div>
+          {selected && (
+            <div className="between auth">
+              {blocked ? (
+                <small>
+                  请在终端运行{' '}
+                  <code>
+                    {
+                      { claude: 'claude auth login', codex: 'codex login', agy: 'agy login' }[
+                        selected.id
+                      ]
+                    }
+                  </code>{' '}
+                  后重新检测
+                </small>
+              ) : (
+                <>
+                  <small>
+                    {status === 'verified'
+                      ? '模型已正常响应'
+                      : testing
+                        ? '正在验证模型响应…'
+                        : status === 'checking'
+                          ? '正在检查登录状态…'
+                          : status === 'unknown'
+                            ? '无法确认登录，可测试连接'
+                            : '可在开局前验证模型响应'}
+                  </small>
+                  <button
+                    className="refresh"
+                    disabled={busy || testing || loading || status === 'checking'}
+                    onClick={testConnection}
+                  >
+                    测试连接
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {err && <p role="alert">{err}</p>}
-          {!loading && !selected && <small>请安装并登录 Claude Code 或 Codex，再重新检测。</small>}
+          {!loading && engines.some((e) => e.reason) && (
+            <details className="diagnostics">
+              <summary>找不到已安装的引擎？</summary>
+              <small>
+                在终端运行 <code>godojo doctor</code>，对比终端和后台服务检测到的路径。若刚安装或切换了
+                Node 版本，请在对局结束后重启服务。
+              </small>
+            </details>
+          )}
+          {!loading && !selected && <small>未找到可用的 CLI。请检查安装路径，再重新检测。</small>}
         </div>
         <div className="field">
           <h3>棋盘大小</h3>
@@ -190,7 +298,7 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
         {online && <small className="privacy">从 CWI 下载公开棋谱，在本机匹配局面。</small>}
         <button
           className="primary"
-          disabled={!selected || loading || busy}
+          disabled={!selected || loading || busy || blocked || testing || status === 'checking'}
           onClick={() =>
             selected && start({ engineId: selected.id, aiColor, size, allowOnlineKifu: online })
           }

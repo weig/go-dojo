@@ -11,6 +11,8 @@ const control = createServer((socket) => {
     if (data.toString() === 'stop\n') {
       await shutdown()
       socket.end('stopped')
+    } else if (data.toString() === 'doctor\n' && !closing) {
+      socket.end(JSON.stringify((await ready).diagnostics()))
     } else if (data.toString() === 'start\n' && !closing) {
       socket.end((await ready).url)
     } else socket.end('unavailable')

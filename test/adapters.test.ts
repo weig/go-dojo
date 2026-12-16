@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { detect, session } from '../server/agents.ts'
+import { session } from '../server/agents.ts'
+import { detect, findBinary } from '../server/engines.ts'
 import { lookup } from '../server/records.ts'
 import { initial } from '../server/rules.ts'
 
@@ -15,7 +16,7 @@ test('isolated CLI protocol fixtures, session IDs, tool rejection', async (t) =>
     rmSync(dir, { recursive: true, force: true })
   })
   process.env.PATH = dir
-  assert((await detect()).every((e) => e.reason === '未安装'))
+  assert.equal(findBinary('codex', { home: dir, path: dir }), undefined)
   const fixtures = {
     claude: `assert(args.includes('--safe-mode')&&arg('--tools')==='')
  send({session_id:arg(args.includes('--resume')?'--resume':'--session-id'),result:reply})`,
@@ -52,7 +53,7 @@ test('isolated CLI protocol fixtures, session IDs, tool rejection', async (t) =>
   for (const e of await detect()) {
     assert.equal(e.version, '1.2.3')
     assert.equal(e.reason, '')
-    const a = session({ engineId: e.id, aiColor: 'B', size: 13, allowOnlineKifu: false })
+    const a = session({ engineId: e.id, aiColor: 'B', size: 13, allowOnlineKifu: false }, e.binary)
     try {
       const signal = new AbortController().signal
       for (let i = 0; i < 2; i++) assert.equal(await a.ask('{}', signal), '{"move":"E5"}')
