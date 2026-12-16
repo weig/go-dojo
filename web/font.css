@@ -1,0 +1,35 @@
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-102-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-109-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-110-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-113-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-115-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-117-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-118-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
