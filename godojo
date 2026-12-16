@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { closeSync, lstatSync, mkdirSync, openSync, unlinkSync } from 'node:fs'
+import { connect } from 'node:net'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const dir = join(homedir(), '.godojo')
+const socket = join(dir, 'control.sock')
+const log = join(dir, 'server.log')
+const command = process.argv[2]
+
+function request() {
+  return new Promise((resolve, reject) => {
+    const client = connect(socket)
+    let reply = ''
+    client.setTimeout(12000, () => client.destroy(Error('服务响应超时')))
+    client.on('connect', () => client.write(command + '\n'))
+    client.on('data', (chunk) => {
+      reply += chunk
+    })
+    client.on('end', () => resolve(reply.trim()))
+    client.on('error', (error) => {
+      if (error.code === 'ENOENT') return resolve(null)
+      if (error.code === 'ECONNREFUSED') {
+        // Only remove a stale Unix socket. Never signal a PID from an old file.
+        try {
+          if (lstatSync(socket).isSocket()) unlinkSync(socket)
+          else return reject(error)
+        } catch (e) {
+          if (e.code !== 'ENOENT') return reject(e)
+        }
+        return resolve(null)
+      }
+      reject(error)
+    })
+  })
+}
+
+async function launch() {
+  const fd = openSync(log, 'a', 0o600)
+  try {
+    const child = spawn(process.execPath, ['server/daemon.ts', socket], {
+      cwd: import.meta.dirname,
+      detached: true,
+      stdio: ['ignore', fd, fd],
+    })
+    child.unref()
+  } finally {
+    closeSync(fd)
+  }
+  for (let i = 0; i < 100; i++) {
+    await delay(100)
+    const reply = await request()
+    if (reply !== null) return reply
+  }
+  throw Error('启动超时，请查看 ' + log)
+}
+
+async function main() {
+  if (command !== 'start' && command !== 'stop') {
+    console.log('godojo start   启动服务或新开一局\ngodojo stop    停止服务并结束所有对局')
+    if (command && command !== '--help') process.exitCode = 1
+    return
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const reply = await request()
+  if (command === 'stop') {
+    if (reply !== null && reply !== 'stopped') throw Error('未能确认服务停止')
+    console.log(reply === null ? 'GoDojo 未运行' : 'GoDojo 已停止')
+    return
+  }
+  const address = reply ?? (await launch())
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(address)) throw Error('启动失败，请查看 ' + log)
+  const url = address + '/?new=' + randomUUID()
+  console.log('GoDojo  ' + url)
+  if (!process.env.NO_OPEN) {
+    execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], (error) => {
+      if (error) console.log('请在浏览器打开以上地址')
+    })
+  }
+}
+main().catch((e) => {
+  console.error('GoDojo:', e.message)
+  process.exitCode = 1
+})
