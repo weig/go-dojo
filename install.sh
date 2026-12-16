@@ -29,6 +29,17 @@ install_godojo() {
   trap 'exit 1' HUP INT TERM
   echo '正在下载 GoDojo…'
   curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' "$source_url" -o "$stage/source.tar.gz"
+  # Compare the downloaded archive with the last completed installation.
+  digest=$(node -e '
+    const data = require("node:fs").readFileSync(process.argv[1])
+    console.log(require("node:crypto").createHash("sha256").update(data).digest("hex"))
+  ' "$stage/source.tar.gz")
+  if [ "${1:-}" = --update ] && [ -x "$base/current/godojo" ] &&
+     [ -f "$base/current/dist/index.html" ] && [ -f "$base/current/.archive-sha256" ] &&
+     [ "$digest" = "$(cat "$base/current/.archive-sha256")" ]; then
+    echo 'GoDojo 已是最新版本。'
+    return 0
+  fi
   tar -xzf "$stage/source.tar.gz" --strip-components=1 -C "$stage"
   rm "$stage/source.tar.gz"
   (
@@ -40,6 +51,7 @@ install_godojo() {
     ./godojo --help >/dev/null
     node -e "import('./server/index.ts')"
   ) </dev/null
+  printf '%s\n' "$digest" > "$stage/.archive-sha256"
   # Publish only a complete build. Keep any running server in its original directory.
   node - "$base" "$stage" "$bin" <<'JS'
 const fs = require('node:fs')
@@ -56,7 +68,11 @@ try {
 }
 JS
   stage=''
-  echo 'GoDojo 安装完成。'
+  if [ "${1:-}" = --update ]; then
+    echo 'GoDojo 升级完成。'
+  else
+    echo 'GoDojo 安装完成。以后可运行 godojo update 升级。'
+  fi
   case ":${PATH}:" in
     *":$bin:"*) ;;
     *) echo '请先执行以下命令，并将它加入 shell 配置以供以后使用。'
@@ -70,4 +86,4 @@ JS
   fi
 }
 
-install_godojo
+install_godojo "$@"
