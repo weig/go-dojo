@@ -2,15 +2,31 @@
 
 本地浏览器围棋陪练，支持 Claude Code、Codex 和 Antigravity CLI（agy）。服务端维护棋盘、执行规则、管理每局的独立 AI 会话。
 
-## 启动
+## 安装与升级
 
-在 macOS 或 Linux 上安装 Node.js 24 或更高版本（含 npm），并在终端安装、登录至少一个受支持的 AI CLI。进入本仓库后执行
+支持 macOS 和 Linux。请先准备 Node.js 24 或更高版本（含 npm）、curl 和 tar。对局需要至少一个已登录的 AI CLI。
+
+首次安装和后续升级使用同一条命令。当前安装源为公开的 `weig/GoDojo` 分支，运行前可以[查看脚本](install.sh)。
 
 ```sh
-./start.sh
+curl -fsSL https://raw.githubusercontent.com/weig/go-dojo/refs/heads/weig/GoDojo/install.sh | sh
 ```
 
-脚本首次运行会安装依赖并构建页面。服务器探测 CLI 后在本机空闲端口监听，并打开默认浏览器。无图形环境可运行 `NO_OPEN=1 ./start.sh`，访问终端打印的地址。用 Ctrl+C 停止服务。
+脚本无需 sudo。应用安装在 `~/.godojo`，命令位于 `~/.local/bin/godojo`。如果终端提示找不到命令，请运行 `export PATH="$HOME/.local/bin:$PATH"` 并把该行加入 shell 配置。
+
+## 启动与停止
+
+```sh
+godojo start
+```
+
+第一次运行会启动后台服务并打开浏览器。再次运行会复用服务，在新的配置页选择对手和执色，原对局继续保留。无图形环境可用 `NO_OPEN=1 godojo start` 只打印地址。日志保存在 `~/.godojo/server.log`。
+
+```sh
+godojo stop
+```
+
+停止会结束全部对局并通知已打开的配置页和对局页。升级期间当前服务继续运行原版本，等对局结束后依次执行 `godojo stop` 和 `godojo start` 即可切换。下载或构建失败会保留旧版。
 
 ## 对局
 
@@ -22,6 +38,8 @@
 - 该选项只控制外部棋谱查询。程序使用工具权限、固定提示词和事件检查限制引擎，不能保证模型未从训练数据学过棋谱，也未对整个 CLI 进程进行物理断网隔离。
 
 ## 开发与验证
+
+从源码启动可直接运行 `./start.sh`，它会安装依赖、构建前端并调用 `./godojo start`。用 `./godojo stop` 停止。源码和安装版共用当前用户的后台服务。
 
 ```sh
 npm ci

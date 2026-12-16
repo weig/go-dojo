@@ -28,7 +28,8 @@ const app = await start(
 )
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 try {
-  const page = await browser.newPage()
+  const context = await browser.newContext()
+  const page = await context.newPage()
   page.setDefaultTimeout(6000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -90,10 +91,18 @@ try {
   await page.locator('.locked [aria-label="G5白棋"]').waitFor()
   assert.equal(await focused.evaluate((el) => getComputedStyle(el).outlineStyle), 'none')
   assert.equal(await focused.locator('.target').evaluate((el) => getComputedStyle(el).stroke), 'none')
+  const setup = await page.context().newPage()
+  await setup.goto(app.url)
+  await setup.waitForSelector('.ready')
+  await app.close()
+  for (const tab of [page, setup]) {
+    await tab.getByText('与服务器的连接已断开').waitFor({ timeout: 4000 })
+    assert.equal(await tab.getByText('开始对局').count(), 0)
+  }
   assert.deepEqual(errors, [])
   console.log('浏览器对局、提子、重连、终局与手机布局通过')
 } finally {
   releaseReply()
   await browser.close()
-  app.close()
+  if (app.server.listening) await app.close()
 }

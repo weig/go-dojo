@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { detect, type Config } from './agents.ts'
 import { Game, errors } from './games.ts'
-import { execFile } from 'node:child_process'
-import { pathToFileURL } from 'node:url'
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'content-type': 'application/json;charset=utf-8' })
@@ -28,6 +26,25 @@ const mime: Record<string, string> = {
 }
 export async function start(discover = detect, createGame = (config: Config) => new Game(config)) {
   const games = new Map<string, Game>()
+  const streams = new Set<ServerResponse>()
+  let stopping = false
+  function subscribe(res: ServerResponse, game?: Game) {
+    streams.add(res)
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' })
+    const send = (s: unknown) => {
+      res.write('data: ' + JSON.stringify(s) + '\n\n')
+    }
+    if (game) {
+      send(game.snapshot())
+      game.listeners.add(send)
+    } else res.write(': ready\n\n')
+    const keep = setInterval(() => res.write(': ping\n\n'), 15000)
+    res.on('close', () => {
+      clearInterval(keep)
+      streams.delete(res)
+      game?.listeners.delete(send)
+    })
+  }
   let engines = await discover()
   const token = randomBytes(32).toString('hex')
   let host = ''
@@ -40,7 +57,8 @@ export async function start(discover = detect, createGame = (config: Config) => 
     )
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
       return json(res, {}, 403)
-    const url = req.url ?? '',
+    if (stopping) return json(res, {}, 503)
+    const url = req.url?.split('?')[0] ?? '',
       get = req.method === 'GET'
     if (
       !get &&
@@ -59,10 +77,12 @@ export async function start(discover = detect, createGame = (config: Config) => 
         res.setHeader('content-type', mime[url.split('.').at(-1)!] ?? 'application/octet-stream')
         return res.end(content)
       }
+      if (get && url === '/api/events') return subscribe(res)
       if (!get && url === '/api/engines/refresh') engines = await discover()
       if (get ? url === '/api/engines' : url === '/api/engines/refresh') return json(res, engines)
       if (!get && url === '/api/games') {
         const { engineId, aiColor, size, allowOnlineKifu = false }: Config = await read(req)
+        if (stopping) return json(res, {}, 503)
         if (
           !engines.some((e) => e.id === engineId && !e.reason) ||
           !['B', 'W'].includes(aiColor) ||
@@ -78,22 +98,10 @@ export async function start(discover = detect, createGame = (config: Config) => 
       const g = parts && games.get(parts[1])
       if (!g || !parts) return json(res, { error: '找不到本局，请重新开局' }, 404)
       if (get && !parts[2]) return json(res, g.snapshot())
-      if (get && parts[2] === 'events') {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' })
-        const send = (s: unknown) => {
-          res.write('data: ' + JSON.stringify(s) + '\n\n')
-        }
-        send(g.snapshot())
-        g.listeners.add(send)
-        const keep = setInterval(() => res.write(': ping\n\n'), 15000)
-        res.on('close', () => {
-          clearInterval(keep)
-          g.listeners.delete(send)
-        })
-        return
-      }
+      if (get && parts[2] === 'events') return subscribe(res, g)
       if (!get && ['moves', 'retry'].includes(parts[2])) {
         const { requestId, expectedRevision, move } = await read(req)
+        if (stopping) return json(res, {}, 503)
         if (
           typeof requestId !== 'string' ||
           !requestId.length ||
@@ -130,22 +138,16 @@ export async function start(discover = detect, createGame = (config: Config) => 
     url: 'http://' + host,
     server,
     close() {
+      stopping = true
+      for (const res of streams) res.end('event: shutdown\ndata: {}\n\n')
       games.forEach((g) => g.close())
-      server.close()
-      server.closeAllConnections()
+      return new Promise<void>((resolve) => {
+        const timeout = setTimeout(() => server.closeAllConnections(), 1000)
+        server.close(() => {
+          clearTimeout(timeout)
+          resolve()
+        })
+      })
     },
   }
-}
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const app = await start()
-  console.log('GoDojo  ' + app.url + '   Ctrl+C 退出')
-  if (!process.env.NO_OPEN)
-    execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [app.url], (e) => {
-      if (e) console.log('请在浏览器打开以上地址')
-    })
-  for (const signal of ['SIGINT', 'SIGTERM'] as const)
-    process.once(signal, () => {
-      app.close()
-      process.exit(0)
-    })
 }

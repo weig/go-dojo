@@ -495,6 +495,7 @@ function App() {
     [rules, show] = useState(false)
   const [error, warn] = useState(''),
     [silent, mute] = useState(false),
+    [stopped, stop] = useState(false),
     [disconnected, offline] = useState(false)
   const path = location.pathname.split('/')[2]
   const active = useRef<State | undefined>(undefined),
@@ -523,8 +524,12 @@ function App() {
       })
   }, [])
   useEffect(() => {
-    if (!s) return
-    const events = new EventSource('/api/games/' + s.id + '/events')
+    if (stopped) return
+    const events = new EventSource(s ? '/api/games/' + s.id + '/events' : '/api/events')
+    events.addEventListener('shutdown', () => {
+      events.close()
+      stop(true)
+    })
     events.onmessage = (e) => {
       const next = JSON.parse(e.data)
       if (next.id === active.current?.id) update(next)
@@ -532,7 +537,7 @@ function App() {
     events.onerror = () => offline(true)
     events.onopen = () => offline(false)
     return () => events.close()
-  }, [s?.id])
+  }, [s?.id, stopped])
   useEffect(() => {
     if (error) {
       const t = setTimeout(() => warn(''), 4200)
@@ -540,7 +545,7 @@ function App() {
     }
   }, [error])
   async function request(path: string, data: object) {
-    if (busy) return
+    if (busy || disconnected || stopped) return
     enableSound()
     lock(true)
     warn('')
@@ -564,6 +569,19 @@ function App() {
       requestId: crypto.randomUUID(),
     })
   }
+  if (stopped)
+    return (
+      <div className="app">
+        <Scenery />
+        <section role="alert" className="panel stopped">
+          <h2>与服务器的连接已断开</h2>
+          <p>GoDojo 已停止，所有对局已结束。</p>
+          <p>
+            在终端运行 <code>godojo start</code> 即可打开新对局。
+          </p>
+        </section>
+      </div>
+    )
   return (
     <div className={s ? 'app playing' : 'app'}>
       <Scenery />

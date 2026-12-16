@@ -8,9 +8,10 @@
   },
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "start": "node server/index.ts",
+    "start": "./godojo start",
     "test": "npm run build && node --test --experimental-test-coverage test/*.test.ts",
-    "test:browser": "npm run build && node test/browser.ts"
+    "test:browser": "npm run build && node test/browser.ts",
+    "stop": "./godojo stop"
   },
   "dependencies": {
     "@fontsource/ma-shan-zheng": "^5.3.2",
