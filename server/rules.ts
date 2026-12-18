@@ -1,14 +1,18 @@
 export type Color = 'B' | 'W'
+export type GameType = 'go' | 'gomoku'
+export const gomokuSize = 15
 export const other = (c: Color): Color => (c === 'B' ? 'W' : 'B')
 export const columns = 'ABCDEFGHJKLMNOPQRST'
 export type Turn = { n: number; color: Color; move: string; captured: string[] }
 export type Result = {
-  winner: Color
+  winner: Color | null
+  winningLine?: string[]
   margin?: number
   points?: Record<Color, number>
   territory?: string[]
 }
 export type Position = {
+  gameType: GameType
   size: number
   board: string[]
   toPlay: Color
@@ -18,9 +22,10 @@ export type Position = {
   history: Set<string>
   result?: Result
 }
-export function initial(size: number): Position {
+export function initial(size: number, gameType: GameType = 'go'): Position {
   const board = Array(size).fill('.'.repeat(size))
   return {
+    gameType,
     size,
     board,
     toPlay: 'B',
@@ -66,6 +71,7 @@ function place(p: Position, i: number) {
 }
 export function forbidden(p: Position) {
   const out: Record<string, string> = {}
+  if (p.gameType === 'gomoku') return out
   for (const [i, stone] of [...p.board.join('')].entries())
     if (stone === '.') {
       try {
@@ -99,6 +105,33 @@ function count(p: Position) {
   return { points, territory: rows(territory, p.size) }
 }
 export const score = (p: Position) => count(p).points
+
+function gomokuResult(board: string[], x: number, y: number, color: Color): Result | undefined {
+  const n = board.length
+  // Only a line through the new stone can end the game.
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+    [1, -1],
+  ]) {
+    const line = [coord(y * n + x, n)]
+    for (const sign of [-1, 1]) {
+      let col = x + sign * dx,
+        row = y + sign * dy
+      while (board[row]?.[col] === color) {
+        const point = coord(row * n + col, n)
+        if (sign < 0) line.unshift(point)
+        else line.push(point)
+        col += sign * dx
+        row += sign * dy
+      }
+    }
+    if (line.length >= 5) return { winner: color, winningLine: line }
+  }
+  if (board.every((row) => !row.includes('.'))) return { winner: null }
+}
+
 export function play(p: Position, move: string, actor = p.toPlay): Position {
   if (p.result) throw Error('FINISHED')
   if (actor !== p.toPlay && move !== 'RESIGN') throw Error('WRONG_TURN')
@@ -110,6 +143,7 @@ export function play(p: Position, move: string, actor = p.toPlay): Position {
   const consecutivePasses = move === 'PASS' ? p.consecutivePasses + 1 : 0
   if (move === 'RESIGN') result = { winner: other(actor) }
   else if (move === 'PASS') {
+    if (p.gameType === 'gomoku') throw Error('PASS_NOT_ALLOWED')
     if (consecutivePasses === 2) {
       const tally = count(p),
         diff = tally.points.B - tally.points.W
@@ -120,8 +154,15 @@ export function play(p: Position, move: string, actor = p.toPlay): Position {
       y = n - Number(move.slice(1))
     if (!/^[A-HJ-T][1-9]\d?$/.test(move) || x < 0 || x >= n || y < 0 || y >= n)
       throw Error('OUT_OF_BOUNDS')
-    ;({ board, captured } = place(p, y * n + x))
-    history = new Set(history).add(board.join(''))
+    if (p.gameType === 'gomoku') {
+      const row = board[y]
+      if (row[x] !== '.') throw Error('OCCUPIED')
+      board = board.with(y, row.slice(0, x) + actor + row.slice(x + 1))
+      result = gomokuResult(board, x, y, actor)
+    } else {
+      ;({ board, captured } = place(p, y * n + x))
+      history = new Set(history).add(board.join(''))
+    }
   }
   return {
     ...p,

@@ -797,3 +797,50 @@ summary {
 .diagnostics small {
   margin-top: 4px;
 }
+.game-type {
+  display: flex;
+  background: #edf2ee;
+  border-radius: 12px;
+  padding: 4px;
+}
+.game-type button {
+  border-radius: 9px;
+  transition: transform 0.16s;
+  min-height: 34px;
+  min-width: clamp(63px, 18vw, 81px);
+  color: var(--quiet);
+  font-size: 15px;
+  font-weight: 600;
+}
+.game-type button[aria-pressed='false']:hover {
+  color: var(--teal);
+}
+.game-type [aria-pressed='true'] {
+  color: white;
+  background: var(--teal);
+  box-shadow: 0 2px 4px #13403625;
+}
+.gomoku-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+  margin: 24px 0;
+  padding: 15px 0;
+  border-block: 1px solid var(--edge);
+}
+@media (min-width: 801px) and (max-width: 930px) {
+  .headline h1 {
+    font-size: 6.2vw;
+  }
+}
+@media (max-width: 800px) {
+  .headline h1 {
+    font-size: min(14vw, 52px);
+  }
+  .gomoku-info {
+    font-size: 13px;
+    margin: 16px 0;
+  }
+}

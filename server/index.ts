@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { parseMove, session, type Config } from './agents.ts'
 import { checkLogin, detect, loginCommand, type Engine } from './engines.ts'
-import { Game, errors } from './games.ts'
+import { Game, errors, turnInput } from './games.ts'
+import { initial, gomokuSize } from './rules.ts'
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { 'content-type': 'application/json;charset=utf-8' })
@@ -100,32 +101,22 @@ export async function start(
           engines.map(({ binary, ...engine }) => engine),
         )
       if (!get && (url === '/api/engines/login' || url === '/api/engines/test')) {
-        const { engineId } = await read(req)
+        const { engineId, gameType = 'go' } = await read(req)
         const engine = engines.find((e) => e.id === engineId && !e.reason)
         if (!engine || stopping) return json(res, { error: '引擎不可用，请重新检测' }, 422)
         if (url === '/api/engines/login') return json(res, { status: await loginStatus(engine, true) })
         if (tests.size || !engine.binary) return json(res, { error: '暂时无法测试，请稍后重试' }, 409)
         const controller = new AbortController()
+        if (gameType !== 'go' && gameType !== 'gomoku') return json(res, { error: '请选择棋种' }, 422)
+        const size = gameType === 'gomoku' ? gomokuSize : 9
         const agent = session(
-          { engineId, size: 9, aiColor: 'B', allowOnlineKifu: false },
+          { engineId, gameType, size, aiColor: 'B', allowOnlineKifu: false },
           engine.binary,
         )
         tests.add(controller)
         res.once('close', () => controller.abort())
         try {
-          const answer = await agent.ask(
-            JSON.stringify({
-              toPlay: 'B',
-              board: Array(9).fill('.........'),
-              lastOpponentMove: null,
-              timeline: [],
-              captures: { B: 0, W: 0 },
-              consecutivePasses: 0,
-              forbiddenEmpty: {},
-              rejected: [],
-            }),
-            controller.signal,
-          )
+          const answer = await agent.ask(turnInput(initial(size, gameType), {}), controller.signal)
           if (!parseMove(answer)) return json(res, { error: '引擎有响应，但返回格式不正确' }, 422)
           return json(res, { status: 'verified' })
         } catch (e) {
@@ -140,13 +131,21 @@ export async function start(
         }
       }
       if (!get && url === '/api/games') {
-        const { engineId, aiColor, size, allowOnlineKifu = false }: Config = await read(req)
+        const {
+          engineId,
+          aiColor,
+          gameType = 'go',
+          size,
+          allowOnlineKifu = false,
+        }: Config = await read(req)
         if (stopping) return json(res, {}, 503)
         const engine = engines.find((e) => e.id === engineId && !e.reason)
         if (
           !engine ||
           !['B', 'W'].includes(aiColor) ||
-          ![9, 13, 19].includes(size) ||
+          (gameType === 'go'
+            ? ![9, 13, 19].includes(size)
+            : gameType !== 'gomoku' || size !== gomokuSize || allowOnlineKifu) ||
           typeof allowOnlineKifu !== 'boolean'
         )
           return json(res, { error: '请选择可用的引擎和棋盘' }, 422)
@@ -154,7 +153,7 @@ export async function start(
         if (stopping) return json(res, {}, 503)
         if (status === 'missing' || status === 'expired')
           return json(res, { error: '请先在终端运行 ' + loginCommand[engineId] + '，再重新检测' }, 422)
-        const game = createGame({ engineId, aiColor, size, allowOnlineKifu }, engine.binary)
+        const game = createGame({ engineId, aiColor, gameType, size, allowOnlineKifu }, engine.binary)
         games.set(game.id, game)
         return json(res, game.snapshot(), 201)
       }

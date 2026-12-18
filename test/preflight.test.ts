@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { start } from '../server/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,7 +20,10 @@ test('find Codex from fnm with an empty PATH and invoke that exact executable', 
     { mode: 0o755 },
   )
   assert.equal(findBinary('codex', { home, path: '' }), realpathSync(file))
-  const agent = session({ engineId: 'codex', aiColor: 'B', size: 9, allowOnlineKifu: false }, file)
+  const agent = session(
+    { gameType: 'go', engineId: 'codex', aiColor: 'B', size: 9, allowOnlineKifu: false },
+    file,
+  )
   try {
     assert.equal(await agent.ask('sample', new AbortController().signal), 'ok')
   } finally {
@@ -64,7 +67,7 @@ if(args.join(' ')==='login status'){
  console.error('Logged in using ChatGPT private@example.com')
 }else{
  if(args[0]!=='exec')process.exit(1)
- fs.writeFileSync(${JSON.stringify(marker)},'ok')
+ fs.writeFileSync(${JSON.stringify(marker)},fs.readFileSync(0,'utf8'))
  console.log(JSON.stringify({type:'thread.started',thread_id:'test'}))
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({move:'E5'})}}))
  console.log(JSON.stringify({type:'turn.completed'}))
@@ -89,17 +92,25 @@ if(args.join(' ')==='login status'){
   const token = (await (await fetch(app.url)).text()).match(/name="dojo" content="([^"]+)"/)?.[1]
   assert(token)
   const url = app.url + '/api/engines'
-  const post = async (path: string) =>
+  const post = async (path: string, gameType?: string) =>
     (
       await fetch(url + path, {
         method: 'POST',
         headers: { origin: app.url, 'x-dojo': token },
-        body: JSON.stringify({ engineId: 'codex', binary: '/untrusted' }),
+        body: JSON.stringify({ engineId: 'codex', binary: '/untrusted', gameType }),
       })
     ).json()
   assert(!(await (await fetch(url)).text()).includes('custom codex'))
   assert.deepEqual(await post('/login'), { status: 'present' })
   assert(!existsSync(marker))
   assert.deepEqual(await post('/test'), { status: 'verified' })
-  assert(existsSync(marker))
+  assert.match(readFileSync(marker, 'utf8'), /围棋对弈/)
+  assert.deepEqual(await post('/test', 'gomoku'), { status: 'verified' })
+  const request = readFileSync(marker, 'utf8')
+  assert.match(request, /五子棋对弈/)
+  assert.doesNotMatch(request, /围棋|captures|kifuReferences/)
+  assert.deepEqual(
+    JSON.parse(request.trim().split('\n').at(-1)!).board,
+    Array(15).fill('.'.repeat(15)),
+  )
 })

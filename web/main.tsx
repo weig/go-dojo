@@ -19,13 +19,22 @@ import {
   Bot,
 } from 'lucide-react'
 import { Illustration, Scenery, StoneDefs } from './Art.tsx'
-import { columns, coord, other, type Color } from '../server/rules.ts'
+import {
+  columns,
+  coord,
+  other,
+  gomokuSize,
+  type Color,
+  type GameType,
+  type Result,
+} from '../server/rules.ts'
 import type { Engine, Config } from '../server/agents.ts'
 import type { Login } from '../server/engines.ts'
 import type { State } from '../server/games.ts'
 import './font.css'
 import './style.css'
 
+const gameNames = { go: '围棋', gomoku: '五子棋' }
 const color = (c: Color) => (c === 'B' ? '黑' : '白')
 const token = document.querySelector<HTMLMetaElement>('meta[name=dojo]')!.content
 async function api<T>(path: string, data?: object): Promise<T> {
@@ -94,7 +103,18 @@ const statusLabels = {
   failed: '测试失败',
 }
 type Status = keyof typeof statusLabels
-function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
+function Setup({
+  start,
+  busy,
+  gameType,
+  choose,
+}: {
+  start: (c: Config) => void
+  busy: boolean
+  gameType: GameType
+  choose: (type: GameType) => void
+}) {
+  const go = gameType === 'go'
   const [engines, setEngines] = useState<Engine[]>([]),
     [loading, setLoading] = useState(true)
   const [engine, setEngine] = useState(''),
@@ -152,7 +172,7 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
     setErr('')
     setStatus('testing')
     try {
-      await api('engines/test', { engineId: selected.id })
+      await api('engines/test', { engineId: selected.id, gameType })
       setStatus('verified')
     } catch (e) {
       setErr(errorText(e))
@@ -163,14 +183,28 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
     <main className="setup">
       <section className="hero">
         <div className="headline">
-          <h1>围棋陪练</h1>
+          <h1>{gameNames[gameType]}陪练</h1>
           <span className="seal">弈</span>
         </div>
         <div className="tagline">与 AI 对弈，磨练棋艺</div>
-        <Illustration />
+        <Illustration gomoku={!go} />
       </section>
       <section className="panel config">
-        <h2>对局设置</h2>
+        <div className="between">
+          <h2>对局设置</h2>
+          <div role="group" aria-label="棋种" className="game-type">
+            {(['go', 'gomoku'] as const).map((type) => (
+              <button
+                key={type}
+                aria-pressed={gameType === type}
+                disabled={busy || testing}
+                onClick={() => choose(type)}
+              >
+                {gameNames[type]}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="field">
           <h3>AI 执色</h3>
           <div className="options color">
@@ -273,34 +307,50 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
           )}
           {!loading && !selected && <small>未找到可用的 CLI。请检查安装路径，再重新检测。</small>}
         </div>
-        <div className="field">
-          <h3>棋盘大小</h3>
-          <div className="options sizes">
-            {[9, 13, 19].map((n) => (
-              <button key={n} aria-pressed={size === n} onClick={() => resize(n)}>
-                <Grid3X3 size={17} />
-                {n} 路
-              </button>
-            ))}
+        {go ? (
+          <>
+            <div className="field">
+              <h3>棋盘大小</h3>
+              <div className="options sizes">
+                {[9, 13, 19].map((n) => (
+                  <button key={n} aria-pressed={size === n} onClick={() => resize(n)}>
+                    <Grid3X3 size={17} />
+                    {n} 路
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="toggle">
+              <Globe size={19} />
+              允许 AI 查询互联网棋谱
+              <input
+                type="checkbox"
+                role="switch"
+                checked={online}
+                onChange={(e) => toggle(e.target.checked)}
+              />
+              <span />
+            </label>
+            {online && <small className="privacy">从 CWI 下载公开棋谱，在本机匹配局面。</small>}
+          </>
+        ) : (
+          <div className="gomoku-info">
+            <Grid3X3 size={18} />
+            {gomokuSize} × {gomokuSize} · 无禁手，连成五子或以上即胜
           </div>
-        </div>
-        <label className="toggle">
-          <Globe size={19} />
-          允许 AI 查询互联网棋谱
-          <input
-            type="checkbox"
-            role="switch"
-            checked={online}
-            onChange={(e) => toggle(e.target.checked)}
-          />
-          <span />
-        </label>
-        {online && <small className="privacy">从 CWI 下载公开棋谱，在本机匹配局面。</small>}
+        )}
         <button
           className="primary"
           disabled={!selected || loading || busy || blocked || testing || status === 'checking'}
           onClick={() =>
-            selected && start({ engineId: selected.id, aiColor, size, allowOnlineKifu: online })
+            selected &&
+            start({
+              engineId: selected.id,
+              gameType,
+              aiColor,
+              size: go ? size : gomokuSize,
+              allowOnlineKifu: go && online,
+            })
           }
         >
           {busy ? <LoaderCircle className="spin" /> : <Play size={18} fill="currentColor" />}开始对局
@@ -314,7 +364,7 @@ function Setup({ start, busy }: { start: (c: Config) => void; busy: boolean }) {
 function Board({ s, move, disabled }: { s: State; move: (m: string) => void; disabled: boolean }) {
   const n = s.size,
     last = s.timeline.at(-1),
-    points = n === 9 ? [2, 4, 6] : n === 13 ? [3, 6, 9] : [3, 9, 15]
+    points = n === 9 ? [2, 4, 6] : [3, (n - 1) / 2, n - 4]
   const [select, set] = useState(''),
     [focus, focusAt] = useState(Math.floor((n * n) / 2))
   const grid = useRef<SVGSVGElement>(null)
@@ -339,7 +389,7 @@ function Board({ s, move, disabled }: { s: State; move: (m: string) => void; dis
         ref={grid}
         className={'board' + (disabled ? ' locked' : '')}
         viewBox={'0 0 ' + v + ' ' + v}
-        aria-label="围棋棋盘"
+        aria-label={gameNames[s.gameType] + '棋盘'}
       >
         <StoneDefs />
         <rect width={v} height={v} fill="url(#wood)" />
@@ -374,6 +424,7 @@ function Board({ s, move, disabled }: { s: State; move: (m: string) => void; dis
           [...r].map((c, x) => {
             const i = y * n + x,
               m = coord(i, n),
+              winning = s.result?.winningLine?.includes(m),
               owner = s.result?.territory?.[y][x],
               star =
                 points.includes(x) &&
@@ -408,13 +459,23 @@ function Board({ s, move, disabled }: { s: State; move: (m: string) => void; dis
                   <>
                     <circle r=".46" cx=".03" cy=".05" fill="#472706" opacity=".55" />
                     <circle r=".46" fill={'url(#' + c + ')'} />
-                    {last?.move === m && (
+                    {winning ? (
                       <circle
-                        r=".15"
-                        stroke={c === 'B' ? 'white' : '#205c56'}
-                        strokeWidth=".045"
+                        className="winning"
+                        r=".32"
+                        stroke={c === 'B' ? '#ffcf67' : '#ae3c22'}
+                        strokeWidth=".07"
                         fill="none"
                       />
+                    ) : (
+                      last?.move === m && (
+                        <circle
+                          r=".15"
+                          stroke={c === 'B' ? 'white' : '#205c56'}
+                          strokeWidth=".045"
+                          fill="none"
+                        />
+                      )
                     )}
                   </>
                 ) : (
@@ -455,6 +516,12 @@ function Board({ s, move, disabled }: { s: State; move: (m: string) => void; dis
     </section>
   )
 }
+function resultText(result: Result) {
+  if (!result.winner) return '和棋 · 棋盘已满'
+  const reason = result.winningLine ? '五子连珠' : result.margin ? result.margin + ' 分' : '对方认输'
+  return color(result.winner) + '方胜 · ' + reason
+}
+
 function Match({
   s,
   busy,
@@ -470,6 +537,7 @@ function Match({
 }) {
   const [seconds, set] = useState(0),
     [confirm, ask] = useState(false)
+  const go = s.gameType === 'go'
   const thinking = s.phase === 'AI_THINKING',
     human = s.phase === 'HUMAN_TURN',
     done = s.result
@@ -484,7 +552,7 @@ function Match({
   }, [s.since, thinking])
   const last = s.timeline.at(-1)
   const status = done
-    ? color(done.winner) + '方胜 · ' + (done.margin ? done.margin + ' 分' : '对方认输')
+    ? resultText(done)
     : human
       ? '你执' + color(s.toPlay) + '，请落子'
       : thinking
@@ -496,9 +564,10 @@ function Match({
       <section className="panel side">
         <div className="between info">
           <span>
-            {s.size} 路 · {s.timeline.length ? '第 ' + s.timeline.length + ' 手' : '黑先'}
+            {go ? s.size + ' 路' : '五子棋'} ·{' '}
+            {s.timeline.length ? '第 ' + s.timeline.length + ' 手' : '黑先'}
           </span>
-          <span>{s.config.allowOnlineKifu ? '允许查谱' : '查谱关闭'}</span>
+          <span>{go ? (s.config.allowOnlineKifu ? '允许查谱' : '查谱关闭') : '自由规则'}</span>
         </div>
         <h2 role="status">
           {thinking && <LoaderCircle className="spin" size={21} />}
@@ -511,7 +580,7 @@ function Match({
             <Stone c={c} />
             <b>{s.config.aiColor === c ? engine : '你'}</b>
             <span>{color(c)}棋</span>
-            <span>提 {s.captures[c]} 子</span>
+            {go && <span>提 {s.captures[c]} 子</span>}
           </div>
         ))}
         {done?.points &&
@@ -566,10 +635,12 @@ function Match({
           </>
         ) : (
           <div className="options actions">
-            <button disabled={!human || busy} onClick={() => submit('PASS')}>
-              <SkipForward size={18} />
-              停一手
-            </button>
+            {go && (
+              <button disabled={!human || busy} onClick={() => submit('PASS')}>
+                <SkipForward size={18} />
+                停一手
+              </button>
+            )}
             <button disabled={busy} onClick={() => ask(true)}>
               <Flag size={17} />
               认输
@@ -598,6 +669,7 @@ function Match({
   )
 }
 function App() {
+  const [gameType, choose] = useState<GameType>('go')
   const [s, set] = useState<State>(),
     [busy, lock] = useState(false),
     [rules, show] = useState(false)
@@ -605,6 +677,10 @@ function App() {
     [silent, mute] = useState(false),
     [stopped, stop] = useState(false),
     [disconnected, offline] = useState(false)
+  const currentType = s?.gameType ?? gameType
+  useEffect(() => {
+    document.title = 'GoDojo · ' + gameNames[currentType] + '陪练'
+  }, [currentType])
   const path = location.pathname.split('/')[2]
   const active = useRef<State | undefined>(undefined),
     muted = useRef(false)
@@ -734,7 +810,7 @@ function App() {
       ) : path && !error ? (
         <div className="loading">正在恢复对局…</div>
       ) : (
-        <Setup busy={busy} start={start} />
+        <Setup busy={busy} start={start} gameType={gameType} choose={choose} />
       )}
       {(error || disconnected) && (
         <div role="alert" className="toast">
@@ -743,18 +819,35 @@ function App() {
       )}
       {rules && (
         <Modal close={() => show(false)}>
-          <h2>围棋规则</h2>
-          <h3>落子与提子</h3>
-          <p>
-            黑先白后，轮流在空交叉点落子。同色棋子上下左右相连成块，紧邻的空点是气。落子后先提掉无气的对方棋块。
-          </p>
-          <h3>禁入点</h3>
-          <p>提子后己方仍无气的落子无效。落子后的盘面也不能与本局任何历史盘面相同。</p>
-          <h3>终局与计分</h3>
-          <p>
-            连续两次停手即按实盘计分，请先提净死子。每颗在盘棋子和每个仅由己方围住的空点各计 1
-            分，提子不另计分，白贴 7.5 分。认输立即结束。
-          </p>
+          {currentType === 'gomoku' ? (
+            <>
+              <h2>五子棋规则</h2>
+              <h3>落子</h3>
+              <p>
+                在 {gomokuSize} × {gomokuSize}{' '}
+                棋盘上，黑先白后，轮流在空交叉点落一子。落子后不能移动或移除。双方均无禁手，不能停手。
+              </p>
+              <h3>胜负</h3>
+              <p>
+                横、竖或斜线上先连成五子或以上的一方获胜。棋盘下满且无人获胜则为和棋。认输立即结束。
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>围棋规则</h2>
+              <h3>落子与提子</h3>
+              <p>
+                黑先白后，轮流在空交叉点落子。同色棋子上下左右相连成块，紧邻的空点是气。落子后先提掉无气的对方棋块。
+              </p>
+              <h3>禁入点</h3>
+              <p>提子后己方仍无气的落子无效。落子后的盘面也不能与本局任何历史盘面相同。</p>
+              <h3>终局与计分</h3>
+              <p>
+                连续两次停手即按实盘计分，请先提净死子。每颗在盘棋子和每个仅由己方围住的空点各计 1
+                分，提子不另计分，白贴 7.5 分。认输立即结束。
+              </p>
+            </>
+          )}
           <button className="primary" onClick={() => show(false)}>
             知道了
           </button>

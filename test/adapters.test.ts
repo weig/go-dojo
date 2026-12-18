@@ -53,7 +53,10 @@ test('isolated CLI protocol fixtures, session IDs, tool rejection', async (t) =>
   for (const e of await detect()) {
     assert.equal(e.version, '1.2.3')
     assert.equal(e.reason, '')
-    const a = session({ engineId: e.id, aiColor: 'B', size: 13, allowOnlineKifu: false }, e.binary)
+    const a = session(
+      { gameType: 'go', engineId: e.id, aiColor: 'B', size: 13, allowOnlineKifu: false },
+      e.binary,
+    )
     try {
       const signal = new AbortController().signal
       for (let i = 0; i < 2; i++) assert.equal(await a.ask('{}', signal), '{"move":"E5"}')

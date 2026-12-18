@@ -14,6 +14,7 @@ export type State = Omit<Position, 'history'> & {
   since: number
 }
 export const errors: Record<string, string> = {
+  PASS_NOT_ALLOWED: '五子棋不能停手',
   OCCUPIED: '这里已有棋子',
   OUT_OF_BOUNDS: '落点超出棋盘',
   SUICIDE: '落子后无气，不能自杀',
@@ -21,6 +22,29 @@ export const errors: Record<string, string> = {
   FINISHED: '本局已结束',
   WRONG_TURN: '还没轮到你',
 }
+export function turnInput(
+  p: Position,
+  forbiddenEmpty: Record<string, string>,
+  rejected: { move: string | null; reason: string }[] = [],
+  kifuReferences?: Reference[],
+) {
+  const go = p.gameType === 'go'
+  const timeline = go ? p.timeline : p.timeline.map(({ n, color, move }) => ({ n, color, move }))
+  return JSON.stringify({
+    toPlay: p.toPlay,
+    board: p.board,
+    lastOpponentMove: timeline.at(-1) ?? null,
+    timeline,
+    ...(go && {
+      captures: p.captures,
+      consecutivePasses: p.consecutivePasses,
+      forbiddenEmpty,
+      kifuReferences,
+    }),
+    rejected,
+  })
+}
+
 export class Game {
   id = randomUUID()
   config: Config
@@ -41,7 +65,7 @@ export class Game {
     this.config = config
     this.create = create
     this.search = search
-    this.position = initial(config.size)
+    this.position = initial(config.size, config.gameType)
     this.agent = create(config)
     this.advance()
   }
@@ -109,7 +133,7 @@ export class Game {
     try {
       const p = this.position
       const forbiddenEmpty = forbidden(p)
-      if (this.config.allowOnlineKifu && !this.references) {
+      if (p.gameType === 'go' && this.config.allowOnlineKifu && !this.references) {
         this.book = '正在查询棋谱'
         this.publish()
         let timer: NodeJS.Timeout | undefined
@@ -132,17 +156,7 @@ export class Game {
       }
       const rejected: { move: string | null; reason: string }[] = []
       for (let attempt = 0; attempt < 3; attempt++) {
-        const input = JSON.stringify({
-          toPlay: p.toPlay,
-          board: p.board,
-          lastOpponentMove: p.timeline.at(-1) ?? null,
-          timeline: p.timeline,
-          captures: p.captures,
-          consecutivePasses: p.consecutivePasses,
-          forbiddenEmpty,
-          rejected,
-          kifuReferences: this.references,
-        })
+        const input = turnInput(p, forbiddenEmpty, rejected, this.references)
         if (input.length > 100000) throw Error('完整棋谱超出会话容量')
         const move = parseMove(await this.agent.ask(input, signal))
         if (signal.aborted) return

@@ -5,16 +5,28 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { columns, type Color } from './rules.ts'
+import { columns, type Color, type GameType } from './rules.ts'
 
-export type Config = { engineId: EngineId; aiColor: Color; size: number; allowOnlineKifu: boolean }
-const doc = readFileSync(new URL('../docs/agent-prompt.md', import.meta.url), 'utf8').replaceAll(
+export type Config = {
+  gameType: GameType
+  engineId: EngineId
+  aiColor: Color
+  size: number
+  allowOnlineKifu: boolean
+}
+const goDoc = readFileSync(new URL('../docs/agent-prompt.md', import.meta.url), 'utf8').replaceAll(
   '\r\n',
   '\n',
 )
+const gomokuDoc = readFileSync(
+  new URL('../docs/gomoku-prompt.md', import.meta.url),
+  'utf8',
+).replaceAll('\r\n', '\n')
 export function prompt(c: Config) {
+  const doc = c.gameType === 'gomoku' ? gomokuDoc : goDoc
   const template = doc.split('```text\n')[1].split('```')[0]
-  const policy = [...doc.matchAll(/^> (.+)$/gm)][Number(c.allowOnlineKifu)][1]
+  const policy =
+    c.gameType === 'gomoku' ? '' : [...goDoc.matchAll(/^> (.+)$/gm)][Number(c.allowOnlineKifu)][1]
   return template
     .replace('{{color}}', c.aiColor === 'B' ? '黑棋（B）' : '白棋（W）')
     .replaceAll('{{size}}', String(c.size))

@@ -5,7 +5,13 @@ import { parseMove, prompt, type Config } from '../server/agents.ts'
 import { initial, play } from '../server/rules.ts'
 import { match } from '../server/records.ts'
 
-const config: Config = { engineId: 'claude', aiColor: 'W', size: 9, allowOnlineKifu: false }
+const config: Config = {
+  gameType: 'go',
+  engineId: 'claude',
+  aiColor: 'W',
+  size: 9,
+  allowOnlineKifu: false,
+}
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 function bot(outputs: string[], inputs: any[] = []) {
   return () => ({
