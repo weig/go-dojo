@@ -29,7 +29,26 @@ test('loopback API protects writes and publishes authoritative events', async (t
   assert.match((await (await post(root + '/games', config)).json()).error, /codex login/)
   loggedIn = true
   assert.equal((await post(root + '/games', { ...config, allowOnlineKifu: 'true' })).status, 422)
+  const gomoku = { ...config, gameType: 'gomoku', size: 15 }
+  for (const invalid of [
+    { ...config, gameType: 'unknown' },
+    { ...config, size: 15 },
+    { ...gomoku, size: 9 },
+    { ...gomoku, allowOnlineKifu: true },
+  ])
+    assert.equal((await post(root + '/games', invalid)).status, 422)
+  const five = await (await post(root + '/games', gomoku)).json()
+  assert.equal(five.gameType, 'gomoku')
+  assert.equal(five.config.allowOnlineKifu, false)
+  const pass = await post(root + '/games/' + five.id + '/moves', {
+    move: 'PASS',
+    expectedRevision: five.revision,
+    requestId: 'pass',
+  })
+  assert.equal(pass.status, 422)
+  assert.equal((await pass.json()).state.timeline.length, 0)
   const created = await (await post(root + '/games', config)).json()
+  assert.equal(created.gameType, 'go')
   assert.equal(created.config.allowOnlineKifu, false)
   const url = root + '/games/' + created.id
   const events = await fetch(url + '/events')

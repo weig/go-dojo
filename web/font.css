@@ -33,3 +33,9 @@
   src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-118-400-normal.woff2') format('woff2');
   font-display: swap;
 }
+@font-face {
+  font-family: Ink;
+  src: url('@fontsource/ma-shan-zheng/files/ma-shan-zheng-116-400-normal.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+4E94;
+}

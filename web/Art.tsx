@@ -178,11 +178,42 @@ const stones = [
   [3, 5],
   [6, 4],
 ]
-export const Illustration = memo(function Illustration() {
+const gomokuStones = [
+  [7, 7],
+  [7, 6],
+  [6, 7],
+  [8, 7],
+  [8, 8],
+  [9, 8],
+  [6, 6],
+  [8, 6],
+  [7, 8],
+  [7, 9],
+  [5, 7],
+  [9, 6],
+  [6, 8],
+  [10, 6],
+  [11, 6],
+  [5, 5],
+  [9, 9],
+  [9, 7],
+  [8, 9],
+  [6, 9],
+  [5, 6],
+  [10, 8],
+  [10, 10],
+]
+export const Illustration = memo(function Illustration({ gomoku }: { gomoku: boolean }) {
+  const intervals = gomoku ? 14 : 8
+  const scale = 8 / intervals
+  const near = gomoku ? 3 : 2,
+    far = intervals - near,
+    center = intervals / 2
   const point = (x: number, y: number) => [
     285 + ((x - 4) * 47 + (y - 4) * -20) / (1 - (y - 4) * 0.016),
     181 + ((y - 4) * 31 + (x - 4) * 11) / (1 - (y - 4) * 0.016),
   ]
+  const grid = (x: number, y: number) => point(x * scale, y * scale)
   const edge = [
     [-0.55, -0.55],
     [8.55, -0.55],
@@ -247,36 +278,39 @@ export const Illustration = memo(function Illustration() {
           transform="rotate(13)"
         />
       </g>
-      {Array.from({ length: 9 }, (_, i) => (
+      {Array.from({ length: intervals + 1 }, (_, i) => (
         <path
           key={i}
-          d={'M' + point(i, 0) + 'L' + point(i, 8) + 'M' + point(0, i) + 'L' + point(8, i)}
+          d={'M' + grid(i, 0) + 'L' + grid(i, intervals) + 'M' + grid(0, i) + 'L' + grid(intervals, i)}
           fill="none"
           stroke="#68401d"
-          strokeWidth={i % 8 ? 1.55 : 2.5}
+          strokeWidth={i % intervals ? 1.55 * scale : 2.5}
         />
       ))}
       {[
-        [2, 2],
-        [6, 2],
-        [4, 4],
-        [2, 6],
-        [6, 6],
+        [near, near],
+        [far, near],
+        [center, center],
+        [near, far],
+        [far, far],
       ].map(([x, y]) => (
         <ellipse
           key={x + ',' + y}
-          cx={point(x, y)[0]}
-          cy={point(x, y)[1]}
-          rx="5"
-          ry="3.6"
+          cx={grid(x, y)[0]}
+          cy={grid(x, y)[1]}
+          rx={5 * scale}
+          ry={3.6 * scale}
           fill="#543415"
         />
       ))}
-      {stones
-        .map(([x, y], i) => ({ x, y, i, p: point(x, y) }))
+      {(gomoku ? gomokuStones : stones)
+        .map(([x, y], i) => ({ x, y, i, p: grid(x, y) }))
         .sort((a, b) => a.p[1] - b.p[1])
         .map(({ i, y, p }) => (
-          <g key={i} transform={'translate(' + p + ')scale(' + (1 + 0.022 * (y - 4)) + ')'}>
+          <g
+            key={i}
+            transform={'translate(' + p + ')scale(' + scale * (1 + 0.022 * (y * scale - 4)) + ')'}
+          >
             <ellipse cx="3" cy="4" rx="24" ry="16" opacity=".55" filter="url(#shade)" fill="#402208" />
             <ellipse rx="23" ry="16.8" cy="-1" fill={i % 2 ? '#b2a38a' : '#171612'} />
             <ellipse rx="23" ry="16.8" cy="-5" fill={i % 2 ? 'url(#W)' : 'url(#B)'} />
